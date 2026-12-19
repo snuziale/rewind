@@ -10,6 +10,8 @@ name: Release
 #   DEVELOPER_ID_CERT_PASSWORD   password of that .p12
 #   DEVELOPER_ID_IDENTITY        "Developer ID Application: Name (TEAMID)"
 #   NOTARY_APPLE_ID, NOTARY_PASSWORD, NOTARY_TEAM_ID
+#
+# Actions are pinned to commit hashes; the comment after each gives the release.
 
 on:
   push:
@@ -21,15 +23,23 @@ on:
         required: true
         default: 0.0.0
 
+# Each job asks for what it needs
 permissions:
-  contents: write
+  contents: read
+
+env:
+  VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
 
 jobs:
-  release:
+  build:
     runs-on: macos-26
     timeout-minutes: 45
+    permissions:
+      contents: read
+      # Both are for the build provenance attestation
+      id-token: write
+      attestations: write
     env:
-      VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
       BUILD_NUMBER: ${{ github.run_number }}
       DEVELOPER_ID_CERT_P12: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
       DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
@@ -38,7 +48,7 @@ jobs:
       NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
       NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Toolchain
         run: xcodebuild -version && swift --version
@@ -64,19 +74,39 @@ jobs:
       - name: Build and package
         run: scripts/package-release.sh "$VERSION"
 
-      - uses: actions/upload-artifact@v7
+      # Signed statement that this disk image was built by this workflow from
+      # this commit. scripts/install.sh checks it with `gh attestation verify`.
+      - name: Attest build provenance
+        if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: build/release/*.dmg
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Rewind-${{ env.VERSION }}
           path: build/release/
           if-no-files-found: error
 
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Rewind-${{ env.VERSION }}
+          path: release
+
       - name: Publish release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          FLAGS=(--title "Rewind ${TAG#v}" --generate-notes --verify-tag)
+          FLAGS=(--repo "$GITHUB_REPOSITORY" --title "Rewind ${TAG#v}" --generate-notes --verify-tag)
           # v1.2.0-beta.1 and the like are published as pre-releases
           if [[ "$TAG" == *-* ]]; then FLAGS+=(--prerelease); fi
-          gh release create "$TAG" build/release/*.dmg build/release/*.sha256 "${FLAGS[@]}"
+          gh release create "$TAG" release/*.dmg release/*.sha256 "${FLAGS[@]}"

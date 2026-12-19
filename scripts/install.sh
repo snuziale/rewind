@@ -8,6 +8,7 @@
 #   --no-open    do not launch Rewind after installing
 # Environment:
 #   REWIND_INSTALL_DIR   where to put Rewind.app (default /Applications)
+#   REWIND_SKIP_ATTESTATION=1   install even if the build provenance check fails
 
 set -euo pipefail
 
@@ -47,6 +48,25 @@ curl -fsSL -o "$WORK/$DMG_NAME.sha256" "$BASE_URL/$DMG_NAME.sha256"
 
 echo "==> Verifying checksum"
 (cd "$WORK" && shasum -a 256 -c "$DMG_NAME.sha256" > /dev/null)
+
+# The checksum comes from the same release as the disk image, so it only catches
+# a damaged download. The build provenance attestation is signed by the release
+# workflow itself: it proves the disk image was built by this repository's
+# workflow and was not swapped afterwards. Checking it needs the GitHub CLI.
+if [[ "${REWIND_SKIP_ATTESTATION:-}" == 1 ]]; then
+    echo "    (provenance check skipped: REWIND_SKIP_ATTESTATION=1)"
+elif command -v gh > /dev/null 2>&1 && gh auth status > /dev/null 2>&1; then
+    echo "==> Verifying build provenance"
+    if ! gh attestation verify "$WORK/$DMG_NAME" \
+        --repo "$REPO" \
+        --signer-workflow "$REPO/.github/workflows/release.yml" > /dev/null 2>&1; then
+        echo "Provenance check failed: this disk image was not built by $REPO's release workflow." >&2
+        echo "Nothing was installed. Set REWIND_SKIP_ATTESTATION=1 to install anyway." >&2
+        exit 1
+    fi
+else
+    echo "    (provenance not verified: needs the GitHub CLI, signed in: https://cli.github.com)"
+fi
 
 echo "==> Installing to $INSTALL_DIR"
 mkdir -p "$MOUNT"
