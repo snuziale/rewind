@@ -19,6 +19,7 @@ make test           # Unit tests (swift test on the RewindCore package)
 make lint           # SwiftLint (requires: brew install swiftlint)
 make format         # swift-format (requires: brew install swift-format)
 make icon           # Regenerate the app icon PNGs
+scripts/package-release.sh 0.2.0   # Universal Release build → build/release/Rewind-0.2.0.dmg
 ```
 
 Alternatively: `./scripts/build.sh build|run|validate|install`
@@ -26,6 +27,15 @@ Alternatively: `./scripts/build.sh build|run|validate|install`
 Or open `Rewind.xcodeproj` in Xcode 15+ and build with Cmd+R.
 
 Requirements: macOS 12.3+, Xcode 15+, Screen Recording permission granted.
+
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with the scope optional.
+
+- Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`
+- Summary in the imperative, lower case, no trailing full stop, 72 characters at most
+- Breaking changes: `!` after the type or scope, plus a `BREAKING CHANGE:` footer
+- Examples: `feat(settings): add open at login`, `fix(export): keep frame order across encoder restarts`, `ci: publish a disk image on version tags`
 
 ## Architecture
 
@@ -50,6 +60,7 @@ Full description: `docs/ARCHITECTURE.md`.
 - **MenuBarController.swift** — NSStatusItem (left-click saves, right-click opens menu), alerts, `UNUserNotificationCenter` notifications
 - **RewindGlyph.swift** — the Rewind mark drawn in code; used for the menu bar icon and, via `make icon` (`scripts/generate-app-icon.swift`), for the app icon PNGs in `Assets.xcassets`
 - **SettingsView.swift** — SwiftUI settings window (sidebar panes: General, Capture, Shortcut) bound to `RewindSettings`; `ShortcutRecorder` captures a new shortcut with a local event monitor; `SettingsWindow` handles ⌘W. Must compile for macOS 12.3 (no `.gradient`, no `View.fontWeight`)
+- **LoginItem.swift** — "Open at login" via `SMAppService.mainApp` (macOS 13+; the row is hidden on 12). State is read from the system, not UserDefaults
 - **KeyboardShortcutManager.swift** — global hotkey via Carbon `RegisterEventHotKey`; suspended while a shortcut is being recorded, publishes `registrationFailed`
 
 ## Key Patterns
@@ -62,5 +73,6 @@ Full description: `docs/ARCHITECTURE.md`.
 - **Strict concurrency is `complete`** (Swift 5 mode) — keep the build warning-free
 - **New source files must be added to `Rewind.xcodeproj/project.pbxproj` by hand** — the project uses explicit file references, not synchronized folders
 - **Testing** — `Core/` is covered by `Tests/RewindCoreTests` (including real encode/export with synthetic frames). ScreenRecorder, UI and the permission flow need a running app with screen recording permission
+- **Releases** — pushing a `v*` tag runs `.github/workflows/release.yml`, which calls `scripts/package-release.sh` and publishes the DMG as a GitHub release. Signing and notarization happen only when the `DEVELOPER_ID_*` / `NOTARY_*` secrets exist; otherwise the build is ad-hoc signed. `ci.yml` runs validate, tests and a Debug build on pushes and PRs
 - **LSUIElement: true** in Info.plist — menu bar only, no Dock icon
 - **Not sandboxed** — entitlements disable sandbox for global hotkey and screen recording access

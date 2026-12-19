@@ -26,10 +26,17 @@ icon or press a shortcut and that moment is saved as an MP4.
 
 ## Install
 
-Requires macOS 12.3 or later and Xcode 15 or later.
+Requires macOS 12.3 or later.
+
+1. Download `Rewind-<version>.dmg` from the [latest release](https://github.com/snuziale/rewind/releases/latest).
+2. Open it and drag **Rewind** onto **Applications**.
+3. Launch Rewind. The builds are not notarized, so the first time macOS will
+   block it: open **System Settings › Privacy & Security** and choose **Open Anyway**.
+
+Or build it yourself (needs Xcode 15 or later):
 
 ```bash
-git clone <this repository>
+git clone https://github.com/snuziale/rewind.git
 cd rewind
 make install        # builds and copies Rewind.app to /Applications
 ```
@@ -59,6 +66,7 @@ in Finder.
 | Resolution | Standard (half resolution), **High** (full resolution), Maximum (full resolution, double bitrate) |
 | Frame rate | 10, 15, 24 or 30 fps |
 | Shortcut | Any key combination; function keys work on their own |
+| Open at login | Start Rewind when you log in (macOS 13 or later) |
 
 Changing the display, resolution or frame rate restarts the buffer.
 
@@ -84,6 +92,18 @@ make help       # everything else
 ```
 
 Or open `Rewind.xcodeproj` in Xcode and press ⌘R.
+
+### Releasing
+
+Push a version tag and GitHub Actions builds a universal app, packages it as a
+disk image and publishes it as a release:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`scripts/package-release.sh 0.1.0` builds the same disk image locally, in `build/release/`.
 
 ## Troubleshooting
 

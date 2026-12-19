@@ -1,0 +1,82 @@
+name: Release
+
+# Push a tag like v1.2.0 to build Rewind and publish a GitHub release with the
+# disk image attached. Run it by hand (workflow_dispatch) to get the disk image
+# as a workflow artifact without publishing anything.
+#
+# Signing and notarization are optional. Without the secrets below the app is
+# ad-hoc signed, and macOS asks the user to approve it on first launch.
+#   DEVELOPER_ID_CERT_P12        base64 of the Developer ID Application .p12
+#   DEVELOPER_ID_CERT_PASSWORD   password of that .p12
+#   DEVELOPER_ID_IDENTITY        "Developer ID Application: Name (TEAMID)"
+#   NOTARY_APPLE_ID, NOTARY_PASSWORD, NOTARY_TEAM_ID
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp into the build (no release is published)
+        required: true
+        default: 0.0.0
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      DEVELOPER_ID_CERT_P12: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+      DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+      SIGNING_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+      NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+      NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+      NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+
+      - name: Unit tests
+        run: swift test
+
+      - name: Import signing certificate
+        if: env.DEVELOPER_ID_CERT_P12 != ''
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$DEVELOPER_ID_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$DEVELOPER_ID_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Build and package
+        run: scripts/package-release.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Rewind-${{ env.VERSION }}
+          path: build/release/
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          FLAGS=(--title "Rewind ${TAG#v}" --generate-notes --verify-tag)
+          # v1.2.0-beta.1 and the like are published as pre-releases
+          if [[ "$TAG" == *-* ]]; then FLAGS+=(--prerelease); fi
+          gh release create "$TAG" build/release/*.dmg build/release/*.sha256 "${FLAGS[@]}"

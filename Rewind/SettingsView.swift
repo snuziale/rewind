@@ -50,6 +50,7 @@ struct SettingsView: View {
 
     @State private var pane: SettingsPane = .general
     @StateObject private var shortcutRecorder = ShortcutRecorder()
+    @StateObject private var loginItem = LoginItem()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -94,6 +95,10 @@ struct SettingsView: View {
         }
         .onDisappear {
             shortcutRecorder.stop()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The user may have changed it in System Settings
+            loginItem.refresh()
         }
     }
 
@@ -148,6 +153,14 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Text(Self.versionText)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .textSelection(.enabled)
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+                .padding(.bottom, 4)
         }
         .padding(8)
         .frame(maxHeight: .infinity)
@@ -159,6 +172,17 @@ struct SettingsView: View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                 )
         }
+    }
+
+    /// "Version 1.2.0 (34)": the release tag and the build number stamped in by
+    /// `scripts/package-release.sh`. Local builds show the project defaults.
+    static var versionText: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "–"
+        guard let build = info?["CFBundleVersion"] as? String else {
+            return "Version \(version)"
+        }
+        return "Version \(version) (\(build))"
     }
 
     // MARK: - Status
@@ -343,6 +367,29 @@ struct SettingsView: View {
                 .buttonStyle(PillButtonStyle())
             }
         }
+
+        if LoginItem.isSupported {
+            SettingsSection("Startup") {
+                SettingsRow("Open at login", subtitle: loginItemNote.text, isWarning: loginItemNote.isWarning) {
+                    Toggle("Open at login", isOn: Binding(
+                        get: { loginItem.isEnabled },
+                        set: { loginItem.setEnabled($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+            }
+        }
+    }
+
+    private var loginItemNote: (text: String, isWarning: Bool) {
+        if let error = loginItem.errorMessage {
+            return (error, true)
+        }
+        if loginItem.needsApproval {
+            return ("Turned off in System Settings › General › Login Items", true)
+        }
+        return ("Start recording when you log in to your Mac", false)
     }
 
     /// How much of the next clip is already in the buffer.
