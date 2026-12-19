@@ -1,0 +1,28 @@
+# Build
+build/
+DerivedData/
+
+# Xcode user-specific
+*.xcuserdata
+xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# Xcode state
+*.xcscmblueprint
+*.xccheckout
+
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Archives
+*.xcarchive
+
+# Code signing
+*.mobileprovision
+*.provisionprofile
+
+# Swift Package Manager
+.build/
+Package.resolved
