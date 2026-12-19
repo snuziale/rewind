@@ -28,6 +28,17 @@ icon or press a shortcut and that moment is saved as an MP4.
 
 Requires macOS 12.3 or later.
 
+Install the latest release from a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/snuziale/rewind/main/scripts/install.sh | bash
+```
+
+This downloads the newest disk image, checks its checksum, copies Rewind to
+`/Applications` and launches it. Run it again to update.
+
+Or install by hand:
+
 1. Download `Rewind-<version>.dmg` from the [latest release](https://github.com/snuziale/rewind/releases/latest).
 2. Open it and drag **Rewind** onto **Applications**.
 3. Launch Rewind. The builds are not notarized, so the first time macOS will
